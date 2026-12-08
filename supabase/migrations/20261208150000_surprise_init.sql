@@ -46,8 +46,13 @@ create table surprise.gifts (
 );
 create index on surprise.gifts (user_id);
 alter table surprise.gifts enable row level security;
+-- 書き込み先のカレンダーも自分のものでなければならない（他人のカレンダーにギフトを差し込めないように）
 create policy "gifts_own" on surprise.gifts for all to authenticated
-  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+  using (user_id = (select auth.uid()))
+  with check (
+    user_id = (select auth.uid())
+    and exists (select 1 from surprise.calendars c where c.id = calendar_id and c.user_id = (select auth.uid()))
+  );
 grant select, insert, update, delete on surprise.gifts to authenticated;
 create trigger gifts_set_updated_at before update on surprise.gifts
   for each row execute function core.set_updated_at();
@@ -120,6 +125,16 @@ grant execute on function surprise.recipient_calendar(uuid) to anon, authenticat
 grant execute on function surprise.open_gift(uuid, date) to anon, authenticated;
 
 -- 推しノートに入れていたギフトを引っ越す（1回だけ。推しごとに1つのカレンダーにする）
+-- 2026-02-30 のような存在しない日付は 1 件でもあると全体が止まるので、読めない日付は飛ばす
+create function pg_temp.try_date(t text) returns date language plpgsql immutable as $f$
+begin
+  if t !~ '^\d{4}-\d{2}-\d{2}$' then return null; end if;
+  return t::date;
+exception when others then
+  return null;
+end;
+$f$;
+
 do $$
 declare
   r record;
@@ -136,14 +151,14 @@ begin
             case when jsonb_typeof(r.data->'giftLock') = 'object' then r.data->'giftLock' end)
     returning id into cal;
     insert into surprise.gifts (user_id, calendar_id, date, emoji, title, message, cards, opened_at)
-    select distinct on ((g->>'date')::date)
-      r.user_id, cal, (g->>'date')::date, coalesce(g->>'emoji', '🎁'), coalesce(g->>'title', ''),
+    select distinct on (pg_temp.try_date(g->>'date'))
+      r.user_id, cal, pg_temp.try_date(g->>'date'), coalesce(g->>'emoji', '🎁'), coalesce(g->>'title', ''),
       coalesce(g->>'message', ''), coalesce(g->'cards', '[]'::jsonb),
       case when jsonb_typeof(g->'openedAt') = 'number' then to_timestamp((g->>'openedAt')::double precision / 1000) end
     from jsonb_array_elements(r.data->'gifts') g
-    where g->>'date' ~ '^\d{4}-\d{2}-\d{2}$'
+    where pg_temp.try_date(g->>'date') is not null
       and not coalesce(r.data->'giftTombstones', '[]'::jsonb) ? (g->>'id')
-    order by (g->>'date')::date;
+    order by pg_temp.try_date(g->>'date');
   end loop;
 end;
 $$;
