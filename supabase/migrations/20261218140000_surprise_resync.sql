@@ -20,7 +20,7 @@ begin
   if to_regclass('oshi.oshis') is null then return; end if;
   for r in
     select o.id, o.user_id, o.data from oshi.oshis o
-    where jsonb_typeof(o.data->'gifts') = 'array' and jsonb_array_length(o.data->'gifts') > 0
+    where jsonb_typeof(o.data->'gifts') = 'array'   -- 空になった推しも、消したギフトを反映するために含める
   loop
     nm := coalesce(r.data->>'name', '');
     -- 12/8 の引っ越しで作ったカレンダー（同じ持ち主・同じ名前）を探す。なければ作る
@@ -29,6 +29,7 @@ begin
       and c.title = coalesce(nullif(nm, ''), 'だれか') || 'へのドア'
     order by c.created_at limit 1;
     if cal is null then
+      if jsonb_array_length(r.data->'gifts') = 0 then continue; end if;
       insert into surprise.calendars (user_id, title, recipient_name, color)
       values (r.user_id, coalesce(nullif(nm, ''), 'だれか') || 'へのドア', nm, coalesce(r.data->>'color', '#ff6fa8'))
       returning id into cal;
