@@ -2,7 +2,7 @@
 -- （12/8 の引っ越し後に推しノート側で開けたドア・書き換えたギフトを surprise に反映する）
 -- 新しいアプリ側で開封済みのギフトは変更しない。何度流しても同じ結果になる。
 
-create function pg_temp.try_date(t text) returns date language plpgsql immutable as $f$
+create or replace function pg_temp.try_date(t text) returns date language plpgsql immutable as $f$
 begin
   if t !~ '^\d{4}-\d{2}-\d{2}$' then return null; end if;
   return t::date;
