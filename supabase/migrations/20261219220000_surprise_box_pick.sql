@@ -2,6 +2,11 @@
 alter table surprise.calendars
   add column if not exists box_pick boolean not null default false;
 
+-- 以前からの曜日つきカレンダー（plain=ノーマル）も見た目として選べるようにする
+alter table surprise.calendars drop constraint if exists calendars_box_style_check;
+alter table surprise.calendars add constraint calendars_box_style_check
+  check (box_style in ('mix', 'arch', 'round', 'present', 'plain'));
+
 -- 受け取る人にも「選べるかどうか」を渡す
 create or replace function surprise.recipient_extras(c surprise.calendars) returns jsonb
 language plpgsql stable set search_path = '' as $$
@@ -39,13 +44,13 @@ begin
 end;
 $$;
 
--- 受け取る人が見た目を選ぶ。贈る側がオンにしているカレンダーだけ、決まった4種類だけ
+-- 受け取る人が見た目を選ぶ。贈る側がオンにしているカレンダーだけ、決まった5種類だけ
 create or replace function surprise.set_box_style(p_token uuid, p_style text) returns text
 language plpgsql security definer set search_path = '' as $$
 declare
   c surprise.calendars;
 begin
-  if p_style is null or p_style not in ('mix', 'arch', 'round', 'present') then
+  if p_style is null or p_style not in ('mix', 'arch', 'round', 'present', 'plain') then
     raise exception 'その見た目はえらべません' using errcode = '22023';
   end if;
   select * into c from surprise.calendars where share_token = p_token for update;
